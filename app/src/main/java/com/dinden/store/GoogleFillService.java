@@ -155,65 +155,8 @@ public class GoogleFillService extends AccessibilityService {
         storeClickedAt = now;
     }
 
-    // ── 앱 막기: 앱모음에서 막기를 켠 앱이 열리면 바로 홈으로 ──
-    long lastBlock;
-
-    android.view.View cover;
-
-    boolean blockIfNeeded(AccessibilityEvent e) {
-        if (e.getPackageName() == null) return false;
-        String pkg = e.getPackageName().toString();
-        if (!pkg.startsWith("com.ss.android.ugc.")) return false;
-        if (!getSharedPreferences("block", MODE_PRIVATE).getBoolean(pkg, false)) return false;
-        long now = System.currentTimeMillis();
-        if (now - lastBlock > 500) {
-            lastBlock = now;
-            showCover();                                   // 바로 화면을 덮어서 안 보이게
-            performGlobalAction(GLOBAL_ACTION_HOME);       // 홈으로
-            h.postDelayed(() -> {
-                try {
-                    android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
-                    am.killBackgroundProcesses(pkg);       // 뒤에 남은 것 정리
-                } catch (Exception ignored) { }
-            }, 800);
-            h.post(() -> android.widget.Toast.makeText(this, "앱모음에서 막아 둔 앱입니다", android.widget.Toast.LENGTH_SHORT).show());
-        }
-        return true;
-    }
-
-    void showCover() {
-        try {
-            android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
-            if (cover == null) {
-                cover = new android.view.View(this);
-                cover.setBackgroundColor(android.graphics.Color.BLACK);
-                android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
-                        android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                        android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                        android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                                | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                        android.graphics.PixelFormat.OPAQUE);
-                wm.addView(cover, lp);
-            }
-            h.removeCallbacks(hideCover);
-            h.postDelayed(hideCover, 900);
-        } catch (Exception ignored) { }
-    }
-
-    final Runnable hideCover = () -> {
-        try {
-            if (cover != null) {
-                ((android.view.WindowManager) getSystemService(WINDOW_SERVICE)).removeView(cover);
-                cover = null;
-            }
-        } catch (Exception ignored) { cover = null; }
-    };
-
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (blockIfNeeded(e)) return;
-        if (e.getPackageName() != null && e.getPackageName().toString().startsWith("com.ss.android.ugc.")) return;
         if (e.getPackageName() != null && "com.android.vending".contentEquals(e.getPackageName())) return;
         if (System.currentTimeMillis() < postUntil && stage == 0 && retryFor == 0) { handlePost(); return; }
         if (stage == 0 && retryFor == 0) return;
