@@ -35,6 +35,32 @@ public class GoogleFillService extends AccessibilityService {
     int retry;          // [다음] 다시 누른 횟수
     int retryFor;       // 어느 화면에서 누르는 중인지 (1 = 아이디, 2 = 비밀번호)
 
+    // 비밀번호를 넣은 뒤 3분 동안: [동의], 복구 정보 화면 [취소], [건너뛰기] 를 눌러 줌
+    static volatile long postUntil;
+    static final long POST_MS = 3 * 60_000;
+    long lastPost;
+
+    void handlePost() {
+        long now = System.currentTimeMillis();
+        if (now > postUntil || now - lastPost < 1500 || now - lastAction < 1500) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        AccessibilityNodeInfo btn = findExact(root, "동의", "I agree", "건너뛰기", "Skip");
+        if (btn == null && (!root.findAccessibilityNodeInfosByText("복구").isEmpty()
+                || !root.findAccessibilityNodeInfosByText("recovery").isEmpty())) {
+            btn = findExact(root, "취소", "Cancel");
+        }
+        if (btn == null) return;
+        lastPost = now;
+        AccessibilityNodeInfo c = btn;
+        while (c != null && !c.isClickable()) c = c.getParent();
+        if (c == null || !c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Rect r = new Rect();
+            btn.getBoundsInScreen(r);
+            if (r.width() > 0) tap(r.centerX(), r.centerY());
+        }
+    }
+
     static void start(String i, String p) {
         id = i; pw = p; stage = 1; startedAt = System.currentTimeMillis();
     }
@@ -132,6 +158,7 @@ public class GoogleFillService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e.getPackageName() != null && "com.android.vending".contentEquals(e.getPackageName())) return;
+        if (System.currentTimeMillis() < postUntil && stage == 0 && retryFor == 0) { handlePost(); return; }
         if (stage == 0 && retryFor == 0) return;
         if (System.currentTimeMillis() - startedAt > LIMIT_MS) { clear(); retryFor = 0; return; }
         if (System.currentTimeMillis() - lastAction < 1200) return;
@@ -151,6 +178,7 @@ public class GoogleFillService extends AccessibilityService {
             if (setText(pwBox, pw)) {
                 lastAction = System.currentTimeMillis();
                 clear();
+                postUntil = System.currentTimeMillis() + POST_MS;
                 startNextLoop(2);
             }
         }
