@@ -217,10 +217,55 @@ public class MainActivity extends Activity {
         box.addView(pwIn);
 
         Button go = new Button(this);
-        go.setText("구글 로그인");
+        go.setText("구글 로그인 (이 폰에 계정 저장)");
         go.setOnClickListener(v -> googleLogin());
         box.addView(go);
+
+        savedBox = new LinearLayout(this);
+        savedBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(savedBox);
+        showSaved();
         return box;
+    }
+
+    // ── 이 폰에만 저장하는 계정 목록 (깃허브·앱 파일에는 안 들어감) ──
+    LinearLayout savedBox;
+
+    JSONObject savedAccounts() {
+        try { return new JSONObject(getSharedPreferences("acc", MODE_PRIVATE).getString("list", "{}")); }
+        catch (Exception e) { return new JSONObject(); }
+    }
+
+    void saveAccounts(JSONObject o) {
+        getSharedPreferences("acc", MODE_PRIVATE).edit().putString("list", o.toString()).apply();
+        showSaved();
+    }
+
+    void showSaved() {
+        savedBox.removeAllViews();
+        JSONObject o = savedAccounts();
+        if (o.length() == 0) return;
+        TextView t = new TextView(this);
+        t.setText("저장된 계정 · 누르면 바로 로그인 · 길게 누르면 삭제");
+        t.setTextSize(13);
+        savedBox.addView(t);
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String id = it.next();
+            String pw = o.optString(id);
+            Button b = new Button(this);
+            b.setText(id);
+            b.setAllCaps(false);
+            b.setOnClickListener(v -> startLogin(id, pw));
+            b.setOnLongClickListener(v -> {
+                JSONObject cur = savedAccounts();
+                cur.remove(id);
+                saveAccounts(cur);
+                Toast.makeText(this, id + " 삭제했습니다", Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            savedBox.addView(b);
+        }
     }
 
     // ── 플레이스토어 설치 (틱톡라이트, 틱톡) ─────────────
@@ -302,13 +347,19 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "아이디와 비밀번호를 적어 주세요", Toast.LENGTH_SHORT).show();
             return;
         }
+        try { JSONObject o = savedAccounts(); o.put(id, pw); saveAccounts(o); } catch (Exception ignored) { }
+        idIn.setText("");
+        pwIn.setText("");
+        startLogin(id, pw);
+    }
+
+    void startLogin(String id, String pw) {
         if (!fillServiceOn()) {
             Toast.makeText(this, "접근성 > 설치된 앱 > '딘덴 구글 자동입력'을 켠 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             return;
         }
         GoogleFillService.start(id, pw);
-        pwIn.setText("");
         try {
             Intent i = new Intent(Settings.ACTION_ADD_ACCOUNT);
             i.putExtra(Settings.EXTRA_ACCOUNT_TYPES, new String[]{"com.google"});
