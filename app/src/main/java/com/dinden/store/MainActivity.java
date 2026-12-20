@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         Button phoneSet = new Button(this);
-        phoneSet.setText("폰 설정 한 번에 (무음·블루투스·위치·NFC 끄기·밝기·세로 고정)");
+        phoneSet.setText("폰 설정 한 번에 (무음·블루투스·위치·NFC 끄기·절전 켜기·밝기·세로 고정)");
         phoneSet.setOnClickListener(v -> phoneSetup());
         LinearLayout bRow = new LinearLayout(this);
         bRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -321,8 +321,23 @@ public class MainActivity extends Activity {
                     if (Boolean.TRUE.equals(r)) ok.add("NFC 끄기"); else bad.add("NFC 끄기");
                 }
             } catch (Exception e) { bad.add("NFC 끄기(" + e.getClass().getSimpleName() + ")"); }
+            // 절전 모드 켜기 (같은 권한 필요)
+            try {
+                boolean done = false;
+                try {
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                    Object r = pm.getClass().getMethod("setPowerSaveModeEnabled", boolean.class).invoke(pm, true);
+                    done = Boolean.TRUE.equals(r);
+                } catch (Exception ignored) { }
+                if (!done) {
+                    Settings.Global.putInt(getContentResolver(), "low_power", 1);
+                    try { Settings.System.putInt(getContentResolver(), "psm_switch", 1); } catch (Exception ignored) { }
+                }
+                android.os.PowerManager pm2 = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                if (pm2.isPowerSaveMode()) ok.add("절전 켜기"); else bad.add("절전 켜기");
+            } catch (Exception e) { bad.add("절전 켜기(" + e.getClass().getSimpleName() + ")"); }
         } else {
-            bad.add("위치·NFC 끄기(권한 없음: adb로 한 번 허용 필요)");
+            bad.add("위치·NFC 끄기·절전 켜기(권한 없음: adb로 한 번 허용 필요)");
         }
 
         // 3. 밝기 최적화 끄기 + 밝기 중간 (밝기 막대 가운데에 해당하는 값)
