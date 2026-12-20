@@ -230,6 +230,8 @@ public class MainActivity extends Activity {
 
     // ── 이 폰에만 저장하는 계정 목록 (깃허브·앱 파일에는 안 들어감) ──
     LinearLayout savedBox;
+    // 앱에 기본으로 들어가는 이메일 (비밀번호는 넣지 않음: 저장소가 공개라서)
+    static final String[] PRESET_IDS = {"b83544195"};
 
     JSONObject savedAccounts() {
         try { return new JSONObject(getSharedPreferences("acc", MODE_PRIVATE).getString("list", "{}")); }
@@ -244,6 +246,18 @@ public class MainActivity extends Activity {
     void showSaved() {
         savedBox.removeAllViews();
         JSONObject o = savedAccounts();
+        for (String pid : PRESET_IDS) {
+            if (o.has(pid)) continue;
+            Button b = new Button(this);
+            b.setText(pid + "  (비번 한 번 입력)");
+            b.setAllCaps(false);
+            b.setOnClickListener(v -> {
+                idIn.setText(pid);
+                pwIn.requestFocus();
+                Toast.makeText(this, "비밀번호를 적고 [구글 로그인]을 누르면 다음부터는 바로 됩니다", Toast.LENGTH_LONG).show();
+            });
+            savedBox.addView(b);
+        }
         if (o.length() == 0) return;
         TextView t = new TextView(this);
         t.setText("저장된 계정 · 누르면 바로 로그인 · 길게 누르면 삭제");
