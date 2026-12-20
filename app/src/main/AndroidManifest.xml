@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- 위치 끄기용. 폰마다 adb로 한 번 허용: pm grant com.dinden.store android.permission.WRITE_SECURE_SETTINGS -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.NFC" />
 
     <application
         android:label="딘덴 앱모음"

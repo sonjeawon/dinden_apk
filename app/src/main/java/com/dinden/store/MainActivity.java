@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         Button phoneSet = new Button(this);
-        phoneSet.setText("폰 설정 한 번에 (무음·블루투스·위치 끄기·밝기·세로 고정)");
+        phoneSet.setText("폰 설정 한 번에 (무음·블루투스·위치·NFC 끄기·밝기·세로 고정)");
         phoneSet.setOnClickListener(v -> phoneSetup());
         LinearLayout bRow = new LinearLayout(this);
         bRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -312,8 +312,17 @@ public class MainActivity extends Activity {
                 Settings.Secure.putInt(getContentResolver(), Settings.Secure.LOCATION_MODE, Settings.Secure.LOCATION_MODE_OFF);
                 ok.add("위치 끄기");
             } catch (Exception e) { bad.add("위치 끄기(" + e.getMessage() + ")"); }
+            // NFC 끄기 (같은 권한 필요, 숨은 기능이라 직접 호출)
+            try {
+                android.nfc.NfcAdapter na = android.nfc.NfcAdapter.getDefaultAdapter(this);
+                if (na == null || !na.isEnabled()) ok.add("NFC 끄기");
+                else {
+                    Object r = na.getClass().getMethod("disable").invoke(na);
+                    if (Boolean.TRUE.equals(r)) ok.add("NFC 끄기"); else bad.add("NFC 끄기");
+                }
+            } catch (Exception e) { bad.add("NFC 끄기(" + e.getClass().getSimpleName() + ")"); }
         } else {
-            bad.add("위치 끄기(권한 없음: adb로 한 번 허용 필요)");
+            bad.add("위치·NFC 끄기(권한 없음: adb로 한 번 허용 필요)");
         }
 
         // 3. 밝기 최적화 끄기 + 밝기 중간 (밝기 막대 가운데에 해당하는 값)
