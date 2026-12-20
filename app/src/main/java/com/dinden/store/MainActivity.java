@@ -224,8 +224,8 @@ public class MainActivity extends Activity {
     }
 
     // ── 플레이스토어 설치 (틱톡라이트, 틱톡) ─────────────
-    static final String TT_LITE = "com.zhiliaoapp.musically.go";
-    static final String TT = "com.zhiliaoapp.musically";
+    static final String TT_LITE = "com.ss.android.ugc.tiktok.lite";
+    static final String TT = "com.ss.android.ugc.trill";
 
     LinearLayout storeBox() {
         LinearLayout box = new LinearLayout(this);
@@ -253,7 +253,29 @@ public class MainActivity extends Activity {
         row.addView(tt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(both, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button openLite = new Button(this);
+        openLite.setText("틱톡라이트 열기");
+        openLite.setOnClickListener(v -> openApp(TT_LITE));
+        Button openTt = new Button(this);
+        openTt.setText("틱톡 열기");
+        openTt.setOnClickListener(v -> openApp(TT));
+        row2.addView(openLite, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row2.addView(openTt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(row2);
         return box;
+    }
+
+    void openApp(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) {
+            Toast.makeText(this, "설치되어 있지 않습니다", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
     }
 
     void storeInstall(String... pkgs) {
