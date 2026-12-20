@@ -103,6 +103,12 @@ public class GoogleFillService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null || !"com.android.vending".contentEquals(root.getPackageName())) return;
 
+        // 이 나라 플레이스토어에서 못 받는 앱 → 바로 다음 앱
+        if (!root.findAccessibilityNodeInfosByText("사용할 수 없는").isEmpty()
+                || !root.findAccessibilityNodeInfosByText("isn't available").isEmpty()) {
+            if (now - storeOpenedAt > 2000) storeNext();
+            return;
+        }
         // 설치가 시작됐거나 이미 깔려 있음 → 다음 앱
         if (findExact(root, "취소", "Cancel", "열기", "Open", "제거", "Uninstall", "업데이트", "Update", "재생", "Play") != null
                 && (storeClickedAt > 0 || now - storeOpenedAt > 3000)) {
