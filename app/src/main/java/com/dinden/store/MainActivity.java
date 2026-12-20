@@ -16,7 +16,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.text.InputType;
+import android.text.TextUtils;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.Toast;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -138,6 +142,7 @@ public class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
+        root.addView(loginBox());
 
         status = new TextView(this);
         status.setTextSize(15);
@@ -182,6 +187,68 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         try { unregisterReceiver(resultReceiver); } catch (Exception ignored) { }
         super.onDestroy();
+    }
+
+    // ── 구글 로그인 ─────────────────────────────
+    EditText idIn, pwIn;
+
+    LinearLayout loginBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(10), 0, dp(6));
+
+        TextView h = new TextView(this);
+        h.setText("구글 로그인");
+        h.setTextSize(17);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(h);
+
+        idIn = new EditText(this);
+        idIn.setHint("구글 아이디 (이메일)");
+        idIn.setSingleLine(true);
+        idIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        box.addView(idIn);
+
+        pwIn = new EditText(this);
+        pwIn.setHint("비밀번호");
+        pwIn.setSingleLine(true);
+        pwIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(pwIn);
+
+        Button go = new Button(this);
+        go.setText("구글 로그인");
+        go.setOnClickListener(v -> googleLogin());
+        box.addView(go);
+        return box;
+    }
+
+    boolean fillServiceOn() {
+        String on = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return on != null && on.contains(getPackageName() + "/");
+    }
+
+    void googleLogin() {
+        String id = idIn.getText().toString().trim();
+        String pw = pwIn.getText().toString();
+        if (TextUtils.isEmpty(id) || TextUtils.isEmpty(pw)) {
+            Toast.makeText(this, "아이디와 비밀번호를 적어 주세요", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!fillServiceOn()) {
+            Toast.makeText(this, "접근성 > 설치된 앱 > '딘덴 구글 자동입력'을 켠 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        GoogleFillService.start(id, pw);
+        pwIn.setText("");
+        try {
+            Intent i = new Intent(Settings.ACTION_ADD_ACCOUNT);
+            i.putExtra(Settings.EXTRA_ACCOUNT_TYPES, new String[]{"com.google"});
+            startActivity(i);
+        } catch (Exception e) {
+            GoogleFillService.clear();
+            Toast.makeText(this, "구글 로그인 화면을 열지 못했습니다: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     int dp(int v) {
