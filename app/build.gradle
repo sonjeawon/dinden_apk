@@ -10,13 +10,13 @@ android {
         applicationId 'com.dinden.store'
         minSdk 26
         targetSdk 32  // 32: 블루투스 끄기(BluetoothAdapter.disable)가 33 이상에서는 막혀서
-        versionCode 19
-        versionName '2.8'
+        versionCode 20
+        versionName '2.9'
     }
 
     // 플레이스토어에 올리지 않고 직접 배포하는 앱이라 이 검사는 끔
     lint {
-        disable 'ExpiredTargetSdkVersion'
+        disable 'ExpiredTargetSdkVersion', 'ProtectedPermissions'
     }
 
     signingConfigs {

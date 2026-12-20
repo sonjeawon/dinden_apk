@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         Button phoneSet = new Button(this);
-        phoneSet.setText("폰 설정 한 번에 (무음·블루투스 끄기·밝기·세로 고정)");
+        phoneSet.setText("폰 설정 한 번에 (무음·블루투스·위치 끄기·밝기·세로 고정)");
         phoneSet.setOnClickListener(v -> phoneSetup());
         LinearLayout bRow = new LinearLayout(this);
         bRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -306,6 +306,16 @@ public class MainActivity extends Activity {
             else bad.add("블루투스 끄기");
         } catch (Exception e) { bad.add("블루투스 끄기(" + e.getMessage() + ")"); }
 
+        // 2-1. 위치 끄기 (adb로 WRITE_SECURE_SETTINGS 를 한 번 허용해 둔 폰만 가능)
+        if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            try {
+                Settings.Secure.putInt(getContentResolver(), Settings.Secure.LOCATION_MODE, Settings.Secure.LOCATION_MODE_OFF);
+                ok.add("위치 끄기");
+            } catch (Exception e) { bad.add("위치 끄기(" + e.getMessage() + ")"); }
+        } else {
+            bad.add("위치 끄기(권한 없음: adb로 한 번 허용 필요)");
+        }
+
         // 3. 밝기 최적화 끄기 + 밝기 중간 (밝기 막대 가운데에 해당하는 값)
         try {
             android.content.ContentResolver cr = getContentResolver();
@@ -331,6 +341,8 @@ public class MainActivity extends Activity {
 
     /** 밝기 막대 위치(%) → 실제 밝기 값(1~255). 안드로이드 밝기 막대는 곡선이라 50% ≈ 22 */
     static int sliderToValue(int pct) {
+        // 삼성은 밝기 막대가 거의 직선이라 % 그대로 계산
+        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) return Math.max(1, Math.round(pct * 255 / 100f));
         double v = pct / 100.0, r;
         double R = 0.5, a = 0.17883277, b = 0.28466892, c = 0.55991073;
         r = v <= R ? (v / R) * (v / R) : Math.exp((v - c) / a) + b;
