@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     static final String API = "https://api.github.com/repos/sonjeawon/dinden_apk/releases?per_page=50";
     static final String ACTION = "com.dinden.store.INSTALL_RESULT";
     // 목록에서 뺄 파일 (이름에 이 글자가 들어 있으면 안 보임)
-    static final String[] HIDE = {"dinden_store", "snapnews", "snap_news", "스냅뉴스", "스냅"};
+    static final String[] HIDE = {"dinden_store", "snapnews", "snap_news", "스냅뉴스", "스냅", "dinden_tiktok_slow", "slow"};
 
     // 깃허브는 한글 파일 이름을 지워 버려서, 영어 파일 이름 → 앱에 보일 한글 이름으로 바꿔 줌
     static final String[][] NAMES = {
