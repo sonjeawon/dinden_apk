@@ -189,6 +189,10 @@ public class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
+        Button phoneSet = new Button(this);
+        phoneSet.setText("폰 설정 한 번에 (무음·블루투스 끄기·밝기 중간·세로 고정)");
+        phoneSet.setOnClickListener(v -> phoneSetup());
+        root.addView(phoneSet);
         root.addView(loginBox());
         root.addView(storeBox());
 
@@ -236,6 +240,79 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         try { unregisterReceiver(resultReceiver); } catch (Exception ignored) { }
         super.onDestroy();
+    }
+
+    // ── 폰 설정 한 번에 ───────────────────────────
+    // 모든 소리 0 + 무음, 블루투스 끄기, 밝기 최적화 끄기, 밝기 중간, 세로 화면 고정
+    // 처음 한 번은 권한 3개(설정 변경, 방해 금지 접근, 근처 기기)를 켜야 함
+    void phoneSetup() {
+        if (!Settings.System.canWrite(this)) {
+            Toast.makeText(this, "'시스템 설정 변경' 허용을 켠 뒤 돌아와서 다시 눌러 주세요", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (!nm.isNotificationPolicyAccessGranted()) {
+            Toast.makeText(this, "'방해 금지 접근'에서 딘덴 앱모음을 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "'근처 기기' 권한을 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 7);
+            return;
+        }
+
+        List<String> ok = new ArrayList<>(), bad = new ArrayList<>();
+
+        // 1. 소리: 모든 볼륨 0, 무음 모드, 터치음·키패드음·잠금음 끄기
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            int[] streams = {android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.STREAM_RING,
+                    android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.STREAM_SYSTEM,
+                    android.media.AudioManager.STREAM_ALARM, android.media.AudioManager.STREAM_VOICE_CALL};
+            for (int st : streams) {
+                try { am.setStreamVolume(st, 0, 0); } catch (Exception ignored) { }
+            }
+            am.setRingerMode(android.media.AudioManager.RINGER_MODE_SILENT);
+            ok.add("무음");
+        } catch (Exception e) { bad.add("무음(" + e.getMessage() + ")"); }
+        for (String k : new String[]{"sound_effects_enabled", "dtmf_tone", "lockscreen_sounds_enabled", "haptic_feedback_enabled"}) {
+            try { Settings.System.putInt(getContentResolver(), k, 0); } catch (Exception ignored) { }
+        }
+
+        // 2. 블루투스 끄기
+        try {
+            android.bluetooth.BluetoothAdapter ba = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (ba == null || !ba.isEnabled() || ba.disable()) ok.add("블루투스 끄기");
+            else bad.add("블루투스 끄기");
+        } catch (Exception e) { bad.add("블루투스 끄기(" + e.getMessage() + ")"); }
+
+        // 3. 밝기 최적화 끄기 + 밝기 중간 (밝기 막대 가운데에 해당하는 값)
+        try {
+            android.content.ContentResolver cr = getContentResolver();
+            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, MID_BRIGHTNESS);
+            ok.add("밝기 중간");
+        } catch (Exception e) { bad.add("밝기(" + e.getMessage() + ")"); }
+
+        // 4. 세로 화면 고정 (자동 회전 끄기)
+        try {
+            Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0);
+            Settings.System.putInt(getContentResolver(), Settings.System.USER_ROTATION, android.view.Surface.ROTATION_0);
+            ok.add("세로 고정");
+        } catch (Exception e) { bad.add("세로 고정(" + e.getMessage() + ")"); }
+
+        status.setText("폰 설정: " + (bad.isEmpty() ? "✅ 모두 완료" : "✅ " + TextUtils.join(", ", ok) + "  ❌ " + TextUtils.join(", ", bad)));
+    }
+
+    // 안드로이드 밝기 막대는 곡선이라 막대 가운데 ≈ 0~255 중 약 22. 너무 어두우면 이 숫자만 올리면 됨
+    static final int MID_BRIGHTNESS = 22;
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 7 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) phoneSetup();
     }
 
     // ── 구글 로그인 ─────────────────────────────
