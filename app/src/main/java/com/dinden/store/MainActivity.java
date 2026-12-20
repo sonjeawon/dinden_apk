@@ -74,6 +74,50 @@ public class MainActivity extends Activity {
             {"adbkeyboard", "ADB 키보드"},
     };
 
+    // 파일 이름 → 패키지 이름 (설치됐는지 확인용). 모르는 파일은 앱모음으로 설치하면 자동으로 기억함
+    static final String[][] PKGS = {
+            {"storage", "com.chumon.app"},
+            {"radar", "com.dinden.radar"},
+            {"fastnews", "com.fastnews.korea"},
+            {"localnews", "com.local.news.plus"},
+            {"breaking", "ma.safe.bn"},
+            {"x_new", "com.example.randomtools"},
+            {"dinden_tiktok_slow", "com.dinden.tiktokslow"},
+            {"dinden_tiktok", "com.dinden.tiktokauto"},
+            {"adbkeyboard", "com.android.adbkeyboard"},
+    };
+
+    String pkgOf(Item it) {
+        String low = it.file.toLowerCase(Locale.ROOT);
+        String learned = getSharedPreferences("pkg", MODE_PRIVATE).getString(low, null);
+        if (learned != null) return learned;
+        for (String[] n : PKGS) if (low.startsWith(n[0])) return n[1];
+        return null;
+    }
+
+    boolean installed(Item it) {
+        String p = pkgOf(it);
+        if (p == null) return false;
+        try { getPackageManager().getPackageInfo(p, 0); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    /** 목록의 설치됨 표시 다시 그리기 */
+    void refreshInstalled() {
+        for (Item it : items) {
+            if (it.btn == null || it == current || queue.contains(it)) continue;
+            if (installed(it)) {
+                it.btn.setText("설치됨");
+                it.state.setText("✅ 설치됨 (누르면 다시 설치)");
+                it.state.setVisibility(TextView.VISIBLE);
+                it.bar.setVisibility(ProgressBar.GONE);
+            } else if ("설치됨".contentEquals(it.btn.getText())) {
+                it.btn.setText("설치");
+                it.state.setVisibility(TextView.GONE);
+            }
+        }
+    }
+
     static String niceName(String base) {
         String low = base.toLowerCase(Locale.ROOT);
         for (String[] n : NAMES) if (low.startsWith(n[0])) return n[1];
@@ -120,6 +164,9 @@ public class MainActivity extends Activity {
                 current.btn.setText("확인창");
                 current.btn.setEnabled(true);
             } else if (st == PackageInstaller.STATUS_SUCCESS) {
+                String pn = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME);
+                if (pn != null) getSharedPreferences("pkg", MODE_PRIVATE).edit()
+                        .putString(current.file.toLowerCase(Locale.ROOT), pn).apply();
                 finish(current, true, "✅ 설치 완료");
             } else {
                 String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
@@ -182,6 +229,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // 설정(이 출처 허용)에서 돌아왔을 때 대기 중인 설치를 이어서 진행
         if (current == null && !queue.isEmpty()) ui.postDelayed(this::next, 300);
+        refreshInstalled();
     }
 
     @Override
@@ -492,6 +540,7 @@ public class MainActivity extends Activity {
 
             list.addView(box);
         }
+        refreshInstalled();
     }
 
     void onRowButton(Item it) {
@@ -506,13 +555,13 @@ public class MainActivity extends Activity {
     void installAll() {
         int n = 0;
         for (Item it : items) {
-            if (it == current || queue.contains(it)) continue;
+            if (it == current || queue.contains(it) || installed(it)) continue;
             queue.add(it);
             setRow(it, "대기 중", 0);
             it.btn.setEnabled(false);
             n++;
         }
-        if (n == 0) { status.setText("설치할 앱이 없습니다"); return; }
+        if (n == 0) { status.setText("모두 설치되어 있습니다"); return; }
         status.setText("모두 설치: " + n + "개를 차례대로 설치합니다");
         next();
     }
