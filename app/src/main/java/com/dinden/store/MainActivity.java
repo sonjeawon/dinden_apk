@@ -287,7 +287,12 @@ public class MainActivity extends Activity {
             for (int st : streams) {
                 try { am.setStreamVolume(st, 0, 0); } catch (Exception ignored) { }
             }
+            // 방해 금지 모드는 건드리지 않음: 무음으로 바꾼 뒤 방해 금지 상태가 바뀌었으면 원래대로 되돌림
+            int zenBefore = nm.getCurrentInterruptionFilter();
             am.setRingerMode(android.media.AudioManager.RINGER_MODE_SILENT);
+            if (nm.getCurrentInterruptionFilter() != zenBefore) {
+                try { nm.setInterruptionFilter(zenBefore); } catch (Exception ignored) { }
+            }
             ok.add("무음");
         } catch (Exception e) { bad.add("무음(" + e.getMessage() + ")"); }
         for (String k : new String[]{"sound_effects_enabled", "dtmf_tone", "lockscreen_sounds_enabled", "haptic_feedback_enabled"}) {
