@@ -306,7 +306,9 @@ public class MainActivity extends Activity {
             else bad.add("블루투스 끄기");
         } catch (Exception e) { bad.add("블루투스 끄기(" + e.getMessage() + ")"); }
 
-        // 2-1. 위치 끄기 (adb로 WRITE_SECURE_SETTINGS 를 한 번 허용해 둔 폰만 가능)
+        // 2-1. 위치 끄기, NFC 끄기, 절전 켜기
+        //   adb로 권한을 줘 둔 폰: 직접 바꿈 / 아니면: 빠른 설정 버튼을 접근성으로 대신 누름
+        boolean viaTiles = false;
         if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             try {
                 Settings.Secure.putInt(getContentResolver(), Settings.Secure.LOCATION_MODE, Settings.Secure.LOCATION_MODE_OFF);
@@ -336,8 +338,12 @@ public class MainActivity extends Activity {
                 android.os.PowerManager pm2 = (android.os.PowerManager) getSystemService(POWER_SERVICE);
                 if (pm2.isPowerSaveMode()) ok.add("절전 켜기"); else bad.add("절전 켜기");
             } catch (Exception e) { bad.add("절전 켜기(" + e.getClass().getSimpleName() + ")"); }
+        } else if (fillServiceOn() && GoogleFillService.setTiles(new String[][]{
+                {"위치|Location", "off"}, {"NFC", "off"}, {"절전 모드|Power saving", "on"}},
+                r -> ui.post(() -> status.setText(status.getText() + "\n빠른 설정:" + r)))) {
+            viaTiles = true;
         } else {
-            bad.add("위치·NFC 끄기·절전 켜기(권한 없음: adb로 한 번 허용 필요)");
+            bad.add("위치·NFC·절전(접근성 '딘덴 구글 자동입력'을 켜 주세요)");
         }
 
         // 3. 밝기 최적화 끄기 + 밝기 중간 (밝기 막대 가운데에 해당하는 값)

@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -85,8 +86,15 @@ public class GoogleFillService extends AccessibilityService {
     }
 
     @Override
+    public void onDestroy() {
+        if (self == this) self = null;
+        super.onDestroy();
+    }
+
+    @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        self = this;
         h.post(this::storeTick);
     }
 
@@ -155,9 +163,96 @@ public class GoogleFillService extends AccessibilityService {
         storeClickedAt = now;
     }
 
+    // ── 빠른 설정 버튼 대신 누르기 (위치, NFC, 절전 모드) ──
+    static GoogleFillService self;
+    static java.util.function.Consumer<String> tileResult;
+
+    /** wants: {버튼 이름들(|로 여러 이름), "on"/"off"} */
+    static boolean setTiles(String[][] wants, java.util.function.Consumer<String> done) {
+        if (self == null) return false;
+        tileResult = done;
+        self.h.post(() -> self.runTiles(wants));
+        return true;
+    }
+
+    void runTiles(String[][] wants) {
+        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+        h.postDelayed(() -> tileStep(wants, 0, new StringBuilder(), 0), 1200);
+    }
+
+    void tileStep(String[][] wants, int i, StringBuilder out, int tries) {
+        if (i >= wants.length) {
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            h.postDelayed(() -> performGlobalAction(GLOBAL_ACTION_BACK), 400);
+            if (tileResult != null) tileResult.accept(out.toString().trim());
+            return;
+        }
+        String[] names = wants[i][0].split("\\|");
+        boolean wantOn = "on".equals(wants[i][1]);
+        AccessibilityNodeInfo tile = null;
+        for (AccessibilityWindowInfo w : getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r == null) continue;
+            tile = findTile(r, names);
+            if (tile != null) break;
+        }
+        String label = names[0] + (wantOn ? " 켜기" : " 끄기");
+        if (tile == null) {
+            if (tries < 2) { h.postDelayed(() -> tileStep(wants, i, out, tries + 1), 800); return; }
+            out.append(" ❌").append(label).append("(버튼 없음)");
+            tileStep(wants, i + 1, out, 0);
+            return;
+        }
+        Boolean on = tileState(tile);
+        if (on == null) {
+            out.append(" ❌").append(label).append("(상태 모름)");
+        } else if (on == wantOn) {
+            out.append(" ✅").append(label);
+        } else {
+            tile.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            out.append(" ✅").append(label);
+        }
+        h.postDelayed(() -> tileStep(wants, i + 1, out, 0), 900);
+    }
+
+    static AccessibilityNodeInfo findTile(AccessibilityNodeInfo root, String[] names) {
+        for (String n : names) {
+            for (AccessibilityNodeInfo x : root.findAccessibilityNodeInfosByText(n)) {
+                CharSequence t = x.getText() != null ? x.getText() : x.getContentDescription();
+                if (t == null) continue;
+                String ts = t.toString().replace("\n", " ").trim();
+                if (!(ts.equalsIgnoreCase(n) || ts.startsWith(n + ",") || ts.startsWith(n + " "))) continue;
+                AccessibilityNodeInfo c = x;
+                while (c != null && !c.isClickable()) c = c.getParent();
+                if (c != null) return c;
+            }
+        }
+        return null;
+    }
+
+    /** 버튼이 켜져 있는지: 체크 상태 → 상태 설명 → 설명 글자 순으로 확인. 모르면 null */
+    static Boolean tileState(AccessibilityNodeInfo n) {
+        if (n.isCheckable()) return n.isChecked();
+        StringBuilder sb = new StringBuilder();
+        if (Build.VERSION.SDK_INT >= 30 && n.getStateDescription() != null) sb.append(n.getStateDescription()).append(' ');
+        if (n.getContentDescription() != null) sb.append(n.getContentDescription()).append(' ');
+        for (int k = 0; k < n.getChildCount(); k++) {
+            AccessibilityNodeInfo c = n.getChild(k);
+            if (c == null) continue;
+            if (c.isCheckable()) return c.isChecked();
+            if (Build.VERSION.SDK_INT >= 30 && c.getStateDescription() != null) sb.append(c.getStateDescription()).append(' ');
+            if (c.getContentDescription() != null) sb.append(c.getContentDescription()).append(' ');
+        }
+        String s = sb.toString();
+        if (s.contains("꺼짐") || s.contains("사용 안 함") || s.contains("Off") || s.contains("off")) return false;
+        if (s.contains("켜짐") || s.contains("사용 중") || s.contains("On") || s.contains(" on")) return true;
+        return null;
+    }
+
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e.getPackageName() != null && "com.android.vending".contentEquals(e.getPackageName())) return;
+        if (e.getPackageName() != null && "com.android.systemui".contentEquals(e.getPackageName())) return;
         if (System.currentTimeMillis() < postUntil && stage == 0 && retryFor == 0) { handlePost(); return; }
         if (stage == 0 && retryFor == 0) return;
         if (System.currentTimeMillis() - startedAt > LIMIT_MS) { clear(); retryFor = 0; return; }
