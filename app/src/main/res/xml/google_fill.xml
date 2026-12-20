@@ -5,6 +5,6 @@
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
-    android:notificationTimeout="300"
+    android:notificationTimeout="0"
     android:packageNames="com.google.android.gms,com.android.vending,com.ss.android.ugc.tiktok.lite,com.ss.android.ugc.trill"
     android:description="@string/fill_desc" />
