@@ -6,5 +6,5 @@
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
     android:notificationTimeout="300"
-    android:packageNames="com.google.android.gms"
+    android:packageNames="com.google.android.gms,com.android.vending"
     android:description="@string/fill_desc" />

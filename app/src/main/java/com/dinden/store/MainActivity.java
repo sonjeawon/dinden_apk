@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         root.addView(loginBox());
+        root.addView(storeBox());
 
         status = new TextView(this);
         status.setTextSize(15);
@@ -220,6 +221,49 @@ public class MainActivity extends Activity {
         go.setOnClickListener(v -> googleLogin());
         box.addView(go);
         return box;
+    }
+
+    // ── 플레이스토어 설치 (틱톡라이트, 틱톡) ─────────────
+    static final String TT_LITE = "com.zhiliaoapp.musically.go";
+    static final String TT = "com.zhiliaoapp.musically";
+
+    LinearLayout storeBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(6), 0, dp(6));
+        TextView h = new TextView(this);
+        h.setText("플레이스토어 설치");
+        h.setTextSize(17);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(h);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button lite = new Button(this);
+        lite.setText("틱톡라이트");
+        lite.setOnClickListener(v -> storeInstall(TT_LITE));
+        Button tt = new Button(this);
+        tt.setText("틱톡");
+        tt.setOnClickListener(v -> storeInstall(TT));
+        Button both = new Button(this);
+        both.setText("둘 다 설치");
+        both.setOnClickListener(v -> storeInstall(TT_LITE, TT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(lite, lp);
+        row.addView(tt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(both, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(row);
+        return box;
+    }
+
+    void storeInstall(String... pkgs) {
+        if (!fillServiceOn()) {
+            Toast.makeText(this, "접근성 > 설치된 앱 > '딘덴 구글 자동입력'을 켠 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        GoogleFillService.storeInstall(pkgs);
+        Toast.makeText(this, "플레이스토어를 열고 [설치]를 누릅니다", Toast.LENGTH_SHORT).show();
     }
 
     boolean fillServiceOn() {

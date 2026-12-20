@@ -2,6 +2,9 @@ package com.dinden.store;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.Intent;
+import android.net.Uri;
+import java.util.ArrayDeque;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Build;
@@ -40,8 +43,89 @@ public class GoogleFillService extends AccessibilityService {
         stage = 0; id = null; pw = null;
     }
 
+    // ── 플레이스토어 자동 설치 ─────────────────────
+    static final ArrayDeque<String> storeQueue = new ArrayDeque<>();
+    static volatile String storeCurrent;
+    static volatile boolean storeStartPending;
+    long storeOpenedAt, storeClickedAt;
+    boolean storeTicking;
+
+    /** 이 패키지들의 플레이스토어 화면을 차례로 열고 [설치]를 누름 */
+    static void storeInstall(String... pkgs) {
+        synchronized (storeQueue) {
+            for (String p : pkgs) if (!storeQueue.contains(p) && !p.equals(storeCurrent)) storeQueue.add(p);
+        }
+        storeStartPending = true;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        h.post(this::storeTick);
+    }
+
+    void openStore(String pkg) {
+        storeCurrent = pkg;
+        storeOpenedAt = System.currentTimeMillis();
+        storeClickedAt = 0;
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg));
+        i.setPackage("com.android.vending");
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try { startActivity(i); } catch (Exception ex) { storeCurrent = null; }
+    }
+
+    void storeNext() {
+        String n;
+        synchronized (storeQueue) { n = storeQueue.poll(); }
+        storeCurrent = null;
+        if (n != null) h.postDelayed(() -> openStore(n), 1500);
+    }
+
+    static AccessibilityNodeInfo findExact(AccessibilityNodeInfo root, String... labels) {
+        for (String label : labels) {
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(label)) {
+                CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+                if (t != null && t.toString().trim().equalsIgnoreCase(label) && n.isVisibleToUser()) return n;
+            }
+        }
+        return null;
+    }
+
+    /** 1초마다: 열 차례면 열고, 플레이스토어 화면이면 [설치]를 누르고, 설치가 시작되면 다음 앱으로 */
+    void storeTick() {
+        h.postDelayed(this::storeTick, 1000);
+        if (storeStartPending && storeCurrent == null) { storeStartPending = false; storeNext(); return; }
+        storeStartPending = false;
+        String cur = storeCurrent;
+        if (cur == null) return;
+        long now = System.currentTimeMillis();
+        if (now - storeOpenedAt > 90_000) { storeNext(); return; }   // 90초 안에 안 되면 다음
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null || !"com.android.vending".contentEquals(root.getPackageName())) return;
+
+        // 설치가 시작됐거나 이미 깔려 있음 → 다음 앱
+        if (findExact(root, "취소", "Cancel", "열기", "Open", "제거", "Uninstall", "업데이트", "Update", "재생", "Play") != null
+                && (storeClickedAt > 0 || now - storeOpenedAt > 3000)) {
+            storeNext();
+            return;
+        }
+        if (now - storeClickedAt < 3000) return;
+        AccessibilityNodeInfo btn = findExact(root, "설치", "Install");
+        if (btn == null) return;
+        AccessibilityNodeInfo c = btn;
+        while (c != null && !c.isClickable()) c = c.getParent();
+        boolean ok = c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (!ok) {
+            Rect r = new Rect();
+            btn.getBoundsInScreen(r);
+            if (r.width() > 0) tap(r.centerX(), r.centerY());
+        }
+        storeClickedAt = now;
+    }
+
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e.getPackageName() != null && "com.android.vending".contentEquals(e.getPackageName())) return;
         if (stage == 0 && retryFor == 0) return;
         if (System.currentTimeMillis() - startedAt > LIMIT_MS) { clear(); retryFor = 0; return; }
         if (System.currentTimeMillis() - lastAction < 1200) return;
