@@ -190,8 +190,21 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         Button phoneSet = new Button(this);
-        phoneSet.setText("폰 설정 한 번에 (무음·블루투스 끄기·밝기 중간·세로 고정)");
+        phoneSet.setText("폰 설정 한 번에 (무음·블루투스 끄기·밝기·세로 고정)");
         phoneSet.setOnClickListener(v -> phoneSetup());
+        LinearLayout bRow = new LinearLayout(this);
+        bRow.setOrientation(LinearLayout.HORIZONTAL);
+        bRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bl = new TextView(this);
+        bl.setText("밝기 (%)  ");
+        bl.setTextSize(16);
+        bRow.addView(bl);
+        brightIn = new EditText(this);
+        brightIn.setInputType(InputType.TYPE_CLASS_NUMBER);
+        brightIn.setText(String.valueOf(getSharedPreferences("set", MODE_PRIVATE).getInt("bright", 50)));
+        brightIn.setEms(3);
+        bRow.addView(brightIn);
+        root.addView(bRow);
         root.addView(phoneSet);
         root.addView(loginBox());
         root.addView(storeBox());
@@ -292,8 +305,11 @@ public class MainActivity extends Activity {
         try {
             android.content.ContentResolver cr = getContentResolver();
             Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, MID_BRIGHTNESS);
-            ok.add("밝기 중간");
+            int pct = 50;
+            try { pct = Math.max(0, Math.min(100, Integer.parseInt(brightIn.getText().toString().trim()))); } catch (Exception ignored) { }
+            getSharedPreferences("set", MODE_PRIVATE).edit().putInt("bright", pct).apply();
+            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, sliderToValue(pct));
+            ok.add("밝기 " + pct + "%");
         } catch (Exception e) { bad.add("밝기(" + e.getMessage() + ")"); }
 
         // 4. 세로 화면 고정 (자동 회전 끄기)
@@ -306,8 +322,16 @@ public class MainActivity extends Activity {
         status.setText("폰 설정: " + (bad.isEmpty() ? "✅ 모두 완료" : "✅ " + TextUtils.join(", ", ok) + "  ❌ " + TextUtils.join(", ", bad)));
     }
 
-    // 안드로이드 밝기 막대는 곡선이라 막대 가운데 ≈ 0~255 중 약 22. 너무 어두우면 이 숫자만 올리면 됨
-    static final int MID_BRIGHTNESS = 22;
+    EditText brightIn;
+
+    /** 밝기 막대 위치(%) → 실제 밝기 값(1~255). 안드로이드 밝기 막대는 곡선이라 50% ≈ 22 */
+    static int sliderToValue(int pct) {
+        double v = pct / 100.0, r;
+        double R = 0.5, a = 0.17883277, b = 0.28466892, c = 0.55991073;
+        r = v <= R ? (v / R) * (v / R) : Math.exp((v - c) / a) + b;
+        double lin = Math.max(0, Math.min(1, r / 12.0));
+        return (int) Math.round(1 + lin * 254);
+    }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
