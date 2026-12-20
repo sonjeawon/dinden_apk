@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.dinden.store'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.dinden.store'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        rel {
+            storeFile file('store.jks')
+            storePassword 'dindenstore'
+            keyAlias 'store'
+            keyPassword 'dindenstore'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.rel
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
