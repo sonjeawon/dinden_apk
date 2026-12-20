@@ -18,6 +18,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -31,6 +32,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -40,8 +42,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * 딘덴 앱모음: 공개 저장소 sonjeawon/dinden_apk 의 릴리스에 올린 APK(.apk) 와
- * 분할 앱 묶음(.zip / .apks / .xapk) 을 목록으로 보여 주고, 누르면 받아서 바로 설치한다.
+ * 딘덴 앱모음: 공개 저장소 릴리스에 올린 APK(.apk) 와 분할 앱 묶음(.zip / .apks / .xapk) 을
+ * 목록으로 보여 주고, 누르면 받아서 바로 설치한다. [모두 설치] 는 차례대로 하나씩 설치한다.
  */
 public class MainActivity extends Activity {
 
@@ -50,6 +52,8 @@ public class MainActivity extends Activity {
     static final String ACTION = "com.dinden.store.INSTALL_RESULT";
     // 목록에서 뺄 파일 (이름에 이 글자가 들어 있으면 안 보임)
     static final String[] HIDE = {"dinden_store", "snapnews", "snap_news", "스냅뉴스", "스냅", "dinden_tiktok_slow", "slow"};
+    // 결과가 이 시간 안에 안 오면 멈춘 것으로 보고 다음으로 넘어감
+    static final long RESULT_TIMEOUT_MS = 120_000;
 
     // 깃허브는 한글 파일 이름을 지워 버려서, 영어 파일 이름 → 앱에 보일 한글 이름으로 바꿔 줌
     static final String[][] NAMES = {
@@ -75,33 +79,47 @@ public class MainActivity extends Activity {
     static class Item {
         String file, title, url;
         long size;
+        TextView state;
+        ProgressBar bar;
+        Button btn;
     }
 
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService pool = Executors.newSingleThreadExecutor();
+    final ArrayDeque<Item> queue = new ArrayDeque<>();
+    final List<Item> items = new ArrayList<>();
     LinearLayout list;
     TextView status;
-    volatile boolean busy = false;
+    Button allBtn;
+
+    Item current;               // 지금 설치 중인 앱 (없으면 null)
+    int currentSession = -1;
+    Intent pendingConfirm;      // 아직 [설치]를 안 누른 설치 확인 화면
+    final Runnable timeout = () -> {
+        if (current != null) finish(current, false, "응답이 없어 건너뜀 (다시 눌러 주세요)");
+    };
 
     final BroadcastReceiver resultReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context ctx, Intent intent) {
+            int sid = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+            if (current == null || (sid != -1 && sid != currentSession)) return;
             int st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
-            String name = intent.getStringExtra("name");
             if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(confirm);
+                    pendingConfirm = confirm;
+                    openConfirm();
                 }
-                setStatus("설치 화면에서 [설치]를 눌러 주세요: " + name);
+                setRow(current, "설치 확인 화면에서 [설치]를 눌러 주세요", -1);
+                current.btn.setText("확인창");
+                current.btn.setEnabled(true);
             } else if (st == PackageInstaller.STATUS_SUCCESS) {
-                busy = false;
-                setStatus("✅ 설치 완료: " + name);
+                finish(current, true, "✅ 설치 완료");
             } else {
-                busy = false;
                 String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                setStatus("❌ 설치 실패: " + name + " (" + (msg == null ? st : msg) + ")");
+                finish(current, false, "❌ 실패: " + (msg == null ? ("코드 " + st) : msg));
             }
         }
     };
@@ -126,10 +144,17 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(8), 0, dp(8));
         root.addView(status);
 
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
         Button refresh = new Button(this);
         refresh.setText("목록 새로고침");
         refresh.setOnClickListener(v -> load());
-        root.addView(refresh);
+        top.addView(refresh, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        allBtn = new Button(this);
+        allBtn.setText("모두 설치");
+        allBtn.setOnClickListener(v -> installAll());
+        top.addView(allBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(top);
 
         ScrollView sv = new ScrollView(this);
         list = new LinearLayout(this);
@@ -147,6 +172,13 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // 설정(이 출처 허용)에서 돌아왔을 때 대기 중인 설치를 이어서 진행
+        if (current == null && !queue.isEmpty()) ui.postDelayed(this::next, 300);
+    }
+
+    @Override
     protected void onDestroy() {
         try { unregisterReceiver(resultReceiver); } catch (Exception ignored) { }
         super.onDestroy();
@@ -160,6 +192,18 @@ public class MainActivity extends Activity {
         ui.post(() -> status.setText(s));
     }
 
+    /** 줄 상태 글자와 진행 막대 바꾸기. pct: 0~100, -1 이면 막대를 움직이는 모양(모름) */
+    void setRow(Item it, String text, int pct) {
+        ui.post(() -> {
+            if (it.state == null) return;
+            it.state.setText(text);
+            it.state.setVisibility(TextView.VISIBLE);
+            it.bar.setVisibility(ProgressBar.VISIBLE);
+            if (pct < 0) it.bar.setIndeterminate(true);
+            else { it.bar.setIndeterminate(false); it.bar.setProgress(pct); }
+        });
+    }
+
     static boolean hidden(String name) {
         String low = name.toLowerCase(Locale.ROOT);
         for (String h : HIDE) if (low.contains(h.toLowerCase(Locale.ROOT))) return true;
@@ -167,56 +211,65 @@ public class MainActivity extends Activity {
     }
 
     void load() {
+        if (current != null) {
+            status.setText("설치가 끝난 뒤 새로고침해 주세요");
+            return;
+        }
         setStatus("목록 불러오는 중...");
         pool.execute(() -> {
             try {
-                List<Item> items = new ArrayList<>();
+                List<Item> found = new ArrayList<>();
                 List<String> seen = new ArrayList<>();
                 int ok = 0;
                 for (String repo : REPOS) {
-                JSONArray rel;
-                try {
-                    rel = new JSONArray(httpGet("https://api.github.com/repos/" + repo + "/releases?per_page=50"));
-                    ok++;
-                } catch (Exception e) {
-                    continue;
-                }
-                for (int i = 0; i < rel.length(); i++) {
-                    JSONArray assets = rel.getJSONObject(i).optJSONArray("assets");
-                    if (assets == null) continue;
-                    for (int j = 0; j < assets.length(); j++) {
-                        JSONObject a = assets.getJSONObject(j);
-                        String name = a.optString("name");
-                        String low = name.toLowerCase(Locale.ROOT);
-                        if (!(low.endsWith(".apk") || low.endsWith(".apks") || low.endsWith(".zip") || low.endsWith(".xapk")))
-                            continue;
-                        if (hidden(name) || seen.contains(name.toLowerCase(Locale.ROOT))) continue;
-                        seen.add(name.toLowerCase(Locale.ROOT));
-                        Item it = new Item();
-                        it.file = name;
-                        it.title = niceName(name.replaceAll("(?i)\\.(apk|apks|zip|xapk)$", ""));
-                        it.url = a.optString("browser_download_url");
-                        it.size = a.optLong("size");
-                        items.add(it);
+                    JSONArray rel;
+                    try {
+                        rel = new JSONArray(httpGet("https://api.github.com/repos/" + repo + "/releases?per_page=50"));
+                        ok++;
+                    } catch (Exception e) {
+                        continue;
+                    }
+                    for (int i = 0; i < rel.length(); i++) {
+                        JSONArray assets = rel.getJSONObject(i).optJSONArray("assets");
+                        if (assets == null) continue;
+                        for (int j = 0; j < assets.length(); j++) {
+                            JSONObject a = assets.getJSONObject(j);
+                            String name = a.optString("name");
+                            String low = name.toLowerCase(Locale.ROOT);
+                            if (!(low.endsWith(".apk") || low.endsWith(".apks") || low.endsWith(".zip") || low.endsWith(".xapk")))
+                                continue;
+                            if (hidden(name) || seen.contains(low)) continue;
+                            seen.add(low);
+                            Item it = new Item();
+                            it.file = name;
+                            it.title = niceName(name.replaceAll("(?i)\\.(apk|apks|zip|xapk)$", ""));
+                            it.url = a.optString("browser_download_url");
+                            it.size = a.optLong("size");
+                            found.add(it);
+                        }
                     }
                 }
-                }
                 if (ok == 0) throw new Exception("저장소에 연결하지 못했습니다");
-                ui.post(() -> show(items));
+                ui.post(() -> show(found));
             } catch (Exception e) {
                 setStatus("목록을 불러오지 못했습니다: " + e.getMessage());
             }
         });
     }
 
-    void show(List<Item> items) {
+    void show(List<Item> found) {
+        items.clear();
+        items.addAll(found);
         list.removeAllViews();
-        status.setText(items.isEmpty() ? "올라온 앱이 없습니다" : "앱 " + items.size() + "개 · [설치]를 누르세요");
+        status.setText(items.isEmpty() ? "올라온 앱이 없습니다" : "앱 " + items.size() + "개 · [설치] 또는 [모두 설치]를 누르세요");
         for (Item it : items) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(0, dp(10), 0, dp(10));
+
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(10), 0, dp(10));
 
             TextView t = new TextView(this);
             t.setText(it.title + "\n" + String.format(Locale.ROOT, "%.1f MB", it.size / 1048576.0)
@@ -225,87 +278,169 @@ public class MainActivity extends Activity {
             t.setTextColor(Color.BLACK);
             row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            Button btn = new Button(this);
-            btn.setText("설치");
-            btn.setOnClickListener(v -> install(it));
-            row.addView(btn);
+            it.btn = new Button(this);
+            it.btn.setText("설치");
+            it.btn.setOnClickListener(v -> onRowButton(it));
+            row.addView(it.btn);
+            box.addView(row);
 
-            list.addView(row);
+            it.bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            it.bar.setMax(100);
+            it.bar.setVisibility(ProgressBar.GONE);
+            box.addView(it.bar);
+
+            it.state = new TextView(this);
+            it.state.setTextSize(14);
+            it.state.setVisibility(TextView.GONE);
+            box.addView(it.state);
+
+            list.addView(box);
         }
     }
 
-    void install(Item it) {
-        if (busy) {
-            status.setText("다른 앱을 설치하는 중입니다. 끝난 뒤 다시 눌러 주세요");
+    void onRowButton(Item it) {
+        if (it == current && pendingConfirm != null) { openConfirm(); return; }   // 확인창 다시 열기
+        if (it == current || queue.contains(it)) return;
+        queue.add(it);
+        setRow(it, "대기 중", 0);
+        it.btn.setEnabled(false);
+        next();
+    }
+
+    void installAll() {
+        int n = 0;
+        for (Item it : items) {
+            if (it == current || queue.contains(it)) continue;
+            queue.add(it);
+            setRow(it, "대기 중", 0);
+            it.btn.setEnabled(false);
+            n++;
+        }
+        if (n == 0) { status.setText("설치할 앱이 없습니다"); return; }
+        status.setText("모두 설치: " + n + "개를 차례대로 설치합니다");
+        next();
+    }
+
+    void openConfirm() {
+        if (pendingConfirm == null) return;
+        try { startActivity(pendingConfirm); } catch (Exception e) { status.setText("설치 확인 화면을 열지 못했습니다: " + e.getMessage()); }
+    }
+
+    /** 대기열에서 다음 앱을 꺼내 설치 */
+    void next() {
+        if (current != null || queue.isEmpty()) {
+            if (current == null && queue.isEmpty()) allBtn.setEnabled(true);
             return;
         }
         if (!getPackageManager().canRequestPackageInstalls()) {
-            status.setText("먼저 '이 출처 허용'을 켠 뒤 돌아와서 다시 [설치]를 누르세요");
+            status.setText("먼저 '이 출처 허용'을 켠 뒤 돌아오면 자동으로 이어서 설치합니다");
             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
             return;
         }
-        busy = true;
-        setStatus("받는 중: " + it.title);
-        pool.execute(() -> {
-            PackageInstaller pi = getPackageManager().getPackageInstaller();
-            int sid = -1;
-            try {
-                PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                sid = pi.createSession(p);
-                PackageInstaller.Session s = pi.openSession(sid);
-                HttpURLConnection c = open(it.url);
-                InputStream in = new BufferedInputStream(c.getInputStream(), 1 << 16);
-                long[] done = {0};
-                if (it.file.toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                    OutputStream o = s.openWrite("base.apk", 0, it.size > 0 ? it.size : -1);
-                    pump(in, o, it, done);
-                    s.fsync(o);
-                    o.close();
-                } else {
-                    ZipInputStream z = new ZipInputStream(in);
-                    ZipEntry e;
-                    int n = 0;
-                    while ((e = z.getNextEntry()) != null) {
-                        String en = e.getName();
-                        if (e.isDirectory() || !en.toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
-                        OutputStream o = s.openWrite("p" + n + "_" + new File(en).getName(), 0, -1);
-                        pump(z, o, it, done);
-                        s.fsync(o);
-                        o.close();
-                        n++;
-                    }
-                    if (n == 0) throw new Exception("묶음 안에 APK가 없습니다");
-                }
-                in.close();
-                c.disconnect();
+        allBtn.setEnabled(false);
+        Item it = queue.poll();
+        current = it;
+        pendingConfirm = null;
+        int left = queue.size();
+        status.setText("설치 중: " + it.title + (left > 0 ? "  (남은 앱 " + left + "개)" : ""));
+        setRow(it, "받는 중 0%", 0);
+        pool.execute(() -> download(it));
+    }
 
-                Intent i = new Intent(ACTION).setPackage(getPackageName()).putExtra("name", it.title);
-                int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-                PendingIntent cb = PendingIntent.getBroadcast(this, sid, i, fl);
-                setStatus("설치 준비 중: " + it.title);
-                s.commit(cb.getIntentSender());
-                s.close();
-            } catch (Exception ex) {
-                if (sid != -1) try { pi.abandonSession(sid); } catch (Exception ignored) { }
-                busy = false;
-                setStatus("❌ 실패: " + it.title + " (" + ex.getMessage() + ")");
+    void finish(Item it, boolean ok, String msg) {
+        ui.removeCallbacks(timeout);
+        setRow(it, msg, ok ? 100 : 0);
+        ui.post(() -> {
+            it.btn.setText(ok ? "다시 설치" : "다시 시도");
+            it.btn.setEnabled(true);
+            if (current == it) { current = null; currentSession = -1; pendingConfirm = null; }
+            if (queue.isEmpty()) {
+                status.setText(ok ? "끝났습니다 · " + it.title + " 설치 완료" : "끝났습니다 · " + it.title + " 실패 (다시 시도를 눌러 주세요)");
             }
+            next();
         });
     }
 
-    void pump(InputStream in, OutputStream out, Item it, long[] done) throws Exception {
-        byte[] buf = new byte[1 << 16];
-        long last = 0;
-        int r;
-        while ((r = in.read(buf)) != -1) {
-            out.write(buf, 0, r);
-            done[0] += r;
-            if (done[0] - last >= (1 << 20)) {
-                last = done[0];
-                String tot = it.size > 0 ? String.format(Locale.ROOT, " / %.1f", it.size / 1048576.0) : "";
-                setStatus(String.format(Locale.ROOT, "받는 중: %s  %.1f%s MB", it.title, done[0] / 1048576.0, tot));
+    void download(Item it) {
+        PackageInstaller pi = getPackageManager().getPackageInstaller();
+        int sid = -1;
+        try {
+            PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            sid = pi.createSession(p);
+            currentSession = sid;
+            PackageInstaller.Session s = pi.openSession(sid);
+            HttpURLConnection c = open(it.url);
+            long total = it.size > 0 ? it.size : c.getContentLengthLong();
+            InputStream raw = new BufferedInputStream(c.getInputStream(), 1 << 16);
+            CountingStream in = new CountingStream(raw, it, total);
+            if (it.file.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                OutputStream o = s.openWrite("base.apk", 0, total > 0 ? total : -1);
+                pump(in, o);
+                s.fsync(o);
+                o.close();
+            } else {
+                ZipInputStream z = new ZipInputStream(in);
+                ZipEntry e;
+                int n = 0;
+                while ((e = z.getNextEntry()) != null) {
+                    String en = e.getName();
+                    if (e.isDirectory() || !en.toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
+                    OutputStream o = s.openWrite("p" + n + "_" + new File(en).getName(), 0, -1);
+                    pump(z, o);
+                    s.fsync(o);
+                    o.close();
+                    n++;
+                }
+                if (n == 0) throw new Exception("묶음 안에 APK가 없습니다");
+            }
+            raw.close();
+            c.disconnect();
+
+            setRow(it, "설치 중...", -1);
+            Intent i = new Intent(ACTION).setPackage(getPackageName());
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent cb = PendingIntent.getBroadcast(this, sid, i, fl);
+            s.commit(cb.getIntentSender());
+            s.close();
+            ui.postDelayed(timeout, RESULT_TIMEOUT_MS);
+        } catch (Exception ex) {
+            if (sid != -1) try { pi.abandonSession(sid); } catch (Exception ignored) { }
+            String m = ex.getMessage();
+            finish(it, false, "❌ 실패: " + (m == null ? ex.getClass().getSimpleName() : m));
+        }
+    }
+
+    /** 받은 양을 세서 퍼센트로 보여 주는 입력 통로 */
+    class CountingStream extends InputStream {
+        final InputStream in;
+        final Item it;
+        final long total;
+        long done = 0;
+        int lastPct = -1;
+
+        CountingStream(InputStream in, Item it, long total) { this.in = in; this.it = it; this.total = total; }
+
+        void tick(long n) {
+            if (n <= 0) return;
+            done += n;
+            int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : -1;
+            if (pct != lastPct) {
+                lastPct = pct;
+                String mb = String.format(Locale.ROOT, "%.1f", done / 1048576.0)
+                        + (total > 0 ? String.format(Locale.ROOT, " / %.1f MB", total / 1048576.0) : " MB");
+                setRow(it, "받는 중 " + (pct >= 0 ? pct + "%  " : "") + mb, pct);
             }
         }
+
+        @Override public int read() throws java.io.IOException { int r = in.read(); if (r >= 0) tick(1); return r; }
+        @Override public int read(byte[] b, int off, int len) throws java.io.IOException { int r = in.read(b, off, len); tick(r); return r; }
+        @Override public void close() throws java.io.IOException { in.close(); }
+    }
+
+    static void pump(InputStream in, OutputStream out) throws Exception {
+        byte[] buf = new byte[1 << 16];
+        int r;
+        while ((r = in.read(buf)) != -1) out.write(buf, 0, r);
     }
 
     static HttpURLConnection open(String url) throws Exception {
