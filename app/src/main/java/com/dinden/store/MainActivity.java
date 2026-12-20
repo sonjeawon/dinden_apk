@@ -257,10 +257,10 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         Button openLite = new Button(this);
-        openLite.setText("틱톡라이트 열기");
+        openLite.setText("틱톡라이트 스토어");
         openLite.setOnClickListener(v -> openApp(TT_LITE));
         Button openTt = new Button(this);
-        openTt.setText("틱톡 열기");
+        openTt.setText("틱톡 스토어");
         openTt.setOnClickListener(v -> openApp(TT));
         row2.addView(openLite, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row2.addView(openTt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -268,14 +268,16 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /** 플레이스토어의 그 앱 화면만 열기 ([설치]는 안 누름) */
     void openApp(String pkg) {
-        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null) {
-            Toast.makeText(this, "설치되어 있지 않습니다", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg));
+        i.setPackage("com.android.vending");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(i);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + pkg)));
+        }
     }
 
     void storeInstall(String... pkgs) {

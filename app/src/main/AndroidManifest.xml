@@ -4,11 +4,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <queries>
-        <package android:name="com.ss.android.ugc.tiktok.lite" />
-        <package android:name="com.ss.android.ugc.trill" />
-    </queries>
-
     <application
         android:label="딘덴 앱모음"
         android:icon="@android:drawable/sym_def_app_icon"
