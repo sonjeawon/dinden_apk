@@ -196,12 +196,12 @@ public class MainActivity extends Activity {
         bRow.setOrientation(LinearLayout.HORIZONTAL);
         bRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView bl = new TextView(this);
-        bl.setText("밝기 (%)  ");
+        bl.setText("밝기 % (10 ≈ 50니트)  ");
         bl.setTextSize(16);
         bRow.addView(bl);
         brightIn = new EditText(this);
         brightIn.setInputType(InputType.TYPE_CLASS_NUMBER);
-        brightIn.setText(String.valueOf(getSharedPreferences("set", MODE_PRIVATE).getInt("bright", 50)));
+        brightIn.setText(String.valueOf(getSharedPreferences("set", MODE_PRIVATE).getInt("bright2", 10)));
         brightIn.setEms(3);
         bRow.addView(brightIn);
         root.addView(bRow);
@@ -350,9 +350,9 @@ public class MainActivity extends Activity {
         try {
             android.content.ContentResolver cr = getContentResolver();
             Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-            int pct = 50;
+            int pct = 10;
             try { pct = Math.max(0, Math.min(100, Integer.parseInt(brightIn.getText().toString().trim()))); } catch (Exception ignored) { }
-            getSharedPreferences("set", MODE_PRIVATE).edit().putInt("bright", pct).apply();
+            getSharedPreferences("set", MODE_PRIVATE).edit().putInt("bright2", pct).apply();
             Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, sliderToValue(pct));
             ok.add("밝기 " + pct + "%");
         } catch (Exception e) { bad.add("밝기(" + e.getMessage() + ")"); }
