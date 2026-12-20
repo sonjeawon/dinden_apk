@@ -45,7 +45,8 @@ import java.util.zip.ZipInputStream;
  */
 public class MainActivity extends Activity {
 
-    static final String API = "https://api.github.com/repos/sonjeawon/dinden_apk/releases?per_page=50";
+    // 이 저장소들의 릴리스에 올린 파일을 모두 모아서 보여 줌 (한 곳이 없거나 실패해도 나머지는 보임)
+    static final String[] REPOS = {"sonjeawon/dinden_apk", "yutyubpeumi13-cmyk/dinden_apk"};
     static final String ACTION = "com.dinden.store.INSTALL_RESULT";
     // 목록에서 뺄 파일 (이름에 이 글자가 들어 있으면 안 보임)
     static final String[] HIDE = {"dinden_store", "snapnews", "snap_news", "스냅뉴스", "스냅", "dinden_tiktok_slow", "slow"};
@@ -169,8 +170,17 @@ public class MainActivity extends Activity {
         setStatus("목록 불러오는 중...");
         pool.execute(() -> {
             try {
-                JSONArray rel = new JSONArray(httpGet(API));
                 List<Item> items = new ArrayList<>();
+                List<String> seen = new ArrayList<>();
+                int ok = 0;
+                for (String repo : REPOS) {
+                JSONArray rel;
+                try {
+                    rel = new JSONArray(httpGet("https://api.github.com/repos/" + repo + "/releases?per_page=50"));
+                    ok++;
+                } catch (Exception e) {
+                    continue;
+                }
                 for (int i = 0; i < rel.length(); i++) {
                     JSONArray assets = rel.getJSONObject(i).optJSONArray("assets");
                     if (assets == null) continue;
@@ -180,7 +190,8 @@ public class MainActivity extends Activity {
                         String low = name.toLowerCase(Locale.ROOT);
                         if (!(low.endsWith(".apk") || low.endsWith(".apks") || low.endsWith(".zip") || low.endsWith(".xapk")))
                             continue;
-                        if (hidden(name)) continue;
+                        if (hidden(name) || seen.contains(name.toLowerCase(Locale.ROOT))) continue;
+                        seen.add(name.toLowerCase(Locale.ROOT));
                         Item it = new Item();
                         it.file = name;
                         it.title = niceName(name.replaceAll("(?i)\\.(apk|apks|zip|xapk)$", ""));
@@ -189,6 +200,8 @@ public class MainActivity extends Activity {
                         items.add(it);
                     }
                 }
+                }
+                if (ok == 0) throw new Exception("저장소에 연결하지 못했습니다");
                 ui.post(() -> show(items));
             } catch (Exception e) {
                 setStatus("목록을 불러오지 못했습니다: " + e.getMessage());
