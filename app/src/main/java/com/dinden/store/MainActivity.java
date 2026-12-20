@@ -19,6 +19,7 @@ import android.view.Gravity;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.widget.Button;
+import android.widget.Switch;
 import android.widget.EditText;
 import android.widget.Toast;
 import android.widget.LinearLayout;
@@ -368,7 +369,26 @@ public class MainActivity extends Activity {
         row2.addView(openLite, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row2.addView(openTt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row2);
+
+        box.addView(blockSwitch("틱톡라이트 막기 (못 들어가게)", TT_LITE));
+        box.addView(blockSwitch("틱톡 막기 (못 들어가게)", TT));
         return box;
+    }
+
+    Switch blockSwitch(String label, String pkg) {
+        Switch sw = new Switch(this);
+        sw.setText(label);
+        sw.setTextSize(16);
+        sw.setPadding(0, dp(8), 0, dp(8));
+        sw.setChecked(getSharedPreferences("block", MODE_PRIVATE).getBoolean(pkg, false));
+        sw.setOnCheckedChangeListener((b, on) -> {
+            getSharedPreferences("block", MODE_PRIVATE).edit().putBoolean(pkg, on).apply();
+            if (on && !fillServiceOn()) {
+                Toast.makeText(this, "막기가 되려면 접근성 '딘덴 구글 자동입력'을 켜 주세요", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            }
+        });
+        return sw;
     }
 
     /** 플레이스토어의 그 앱 화면만 열기 ([설치]는 안 누름) */
