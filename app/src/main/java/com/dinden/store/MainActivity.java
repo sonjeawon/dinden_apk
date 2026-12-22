@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
     LinearLayout savedBox;
     // 앱에 기본으로 들어가는 계정 {아이디, 비밀번호} — 저장소가 공개라 누구나 볼 수 있음
     static final String[][] PRESETS = {
-            {"b83544195", "dinden07!"},
+            {"b83544195@gmail.com", "dinden07!"},
             {"fkwowjk97@gmail.com", "dinden00!"},
             {"kfosksnoo732@gmail.com", "dinden00!"},
     };
