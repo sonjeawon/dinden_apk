@@ -206,6 +206,10 @@ public class MainActivity extends Activity {
         bRow.addView(brightIn);
         root.addView(bRow);
         root.addView(phoneSet);
+        Button alertBtn = new Button(this);
+        alertBtn.setText("재난문자 끄기");
+        alertBtn.setOnClickListener(v -> disasterOff());
+        root.addView(alertBtn);
         root.addView(loginBox());
         root.addView(storeBox());
 
@@ -386,6 +390,49 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (code == 7 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) phoneSetup();
+    }
+
+    // ── 재난문자 끄기 ───────────────────────────
+    /** 폰에 있는 재난문자 설정 화면을 찾음 (기종마다 앱과 화면 이름이 달라서 직접 검색) */
+    List<android.content.ComponentName> alertScreens() {
+        List<android.content.ComponentName> out = new ArrayList<>();
+        for (android.content.pm.PackageInfo pi : getPackageManager().getInstalledPackages(0)) {
+            String pn = pi.packageName.toLowerCase(Locale.ROOT);
+            if (!(pn.contains("cellbroadcast") || pn.contains("messaging") || pn.contains("mms") || pn.contains("cmas"))) continue;
+            try {
+                android.content.pm.ActivityInfo[] as = getPackageManager()
+                        .getPackageInfo(pi.packageName, android.content.pm.PackageManager.GET_ACTIVITIES).activities;
+                if (as == null) continue;
+                for (android.content.pm.ActivityInfo a : as) {
+                    String n = a.name.toLowerCase(Locale.ROOT);
+                    if (!a.exported || !n.contains("setting")) continue;
+                    if (n.contains("cellbroadcast") || n.contains("emergency") || n.contains("cmas") || n.contains("alert"))
+                        out.add(new android.content.ComponentName(a.packageName, a.name));
+                }
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    void disasterOff() {
+        if (!fillServiceOn()) {
+            Toast.makeText(this, "접근성 > 설치된 앱 > '딘덴 구글 자동입력'을 켠 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        for (android.content.ComponentName cn : alertScreens()) {
+            try {
+                startActivity(new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) { continue; }
+            boolean on = GoogleFillService.alertsOff(cn.getPackageName(), r -> ui.post(() -> {
+                status.setText(r);
+                Toast.makeText(getApplicationContext(), r, Toast.LENGTH_LONG).show();
+            }));
+            if (!on) Toast.makeText(this, "접근성 '딘덴 구글 자동입력'을 껐다가 다시 켜 주세요", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "이 기종은 자동으로 못 엽니다. 설정 검색창에 '재난'을 쳐서 꺼 주세요", Toast.LENGTH_LONG).show();
+        startActivity(new Intent(Settings.ACTION_SETTINGS));
     }
 
     // ── 구글 로그인 ─────────────────────────────

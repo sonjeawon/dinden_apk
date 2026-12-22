@@ -199,6 +199,114 @@ public class GoogleFillService extends AccessibilityService {
         storeClickedAt = now;
     }
 
+    // ── 재난문자 끄기: 설정 화면에서 긴급재난·안전안내 스위치만 끔 (위급재난은 건드리지 않음) ──
+    static final String[] ALERT_WORDS = {"긴급재난", "긴급 재난", "안전안내", "안전 안내", "실종"};
+    static final String[] ALERT_SKIP = {"위급", "진동", "소리", "음성", "다시 알림"};
+
+    static boolean alertsOff(String pkg, java.util.function.Consumer<String> done) {
+        GoogleFillService g = self;
+        if (g == null) return false;
+        android.accessibilityservice.AccessibilityServiceInfo info = g.getServiceInfo();
+        if (info == null) return false;
+        String[] before = info.packageNames;
+        List<String> pk = new ArrayList<>();
+        if (before != null) pk.addAll(java.util.Arrays.asList(before));
+        pk.add(pkg);
+        info.packageNames = pk.toArray(new String[0]);
+        g.setServiceInfo(info);
+        g.h.postDelayed(() -> g.alertStep(pkg, new ArrayList<>(), new ArrayList<>(), new int[3], r -> {
+            android.accessibilityservice.AccessibilityServiceInfo i2 = g.getServiceInfo();
+            if (i2 != null) { i2.packageNames = before; g.setServiceInfo(i2); }
+            done.accept(r);
+        }), 2000);
+        return true;
+    }
+
+    /** cnt: 0 = 화면 기다린 횟수, 1 = 스크롤 횟수, 2 = 재난문자 스위치를 본 횟수 */
+    void alertStep(String pkg, List<String> clicked, List<String> failed, int[] cnt, java.util.function.Consumer<String> done) {
+        AccessibilityNodeInfo root = null;
+        for (AccessibilityWindowInfo w : getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r != null && r.getPackageName() != null && pkg.contentEquals(r.getPackageName())) { root = r; break; }
+        }
+        if (root == null) {
+            if (++cnt[0] > 6) { done.accept("❌ 재난문자 설정 화면이 열리지 않았습니다"); return; }
+            h.postDelayed(() -> alertStep(pkg, clicked, failed, cnt, done), 1000);
+            return;
+        }
+        List<AccessibilityNodeInfo> sw = new ArrayList<>();
+        collectChecks(root, sw);
+        for (AccessibilityNodeInfo n : sw) {
+            String label = rowLabel(n);
+            if (!hasAny(label, ALERT_WORDS) || hasAny(label, ALERT_SKIP)) continue;
+            cnt[2]++;
+            if (!n.isChecked() || failed.contains(label)) continue;
+            if (clicked.contains(label)) { failed.add(label); continue; }   // 눌렀는데도 켜져 있음
+            clicked.add(label);
+            AccessibilityNodeInfo c = n;
+            while (c != null && !c.isClickable()) c = c.getParent();
+            if (c == null || !c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                Rect r = new Rect();
+                n.getBoundsInScreen(r);
+                tap(r.centerX(), r.centerY());
+            }
+            h.postDelayed(() -> alertStep(pkg, clicked, failed, cnt, done), 1200);
+            return;
+        }
+        AccessibilityNodeInfo sc = findScroll(root);
+        if (cnt[1] < 5 && sc != null && sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+            cnt[1]++;
+            h.postDelayed(() -> alertStep(pkg, clicked, failed, cnt, done), 1000);
+            return;
+        }
+        if (cnt[2] == 0) done.accept("❌ 재난문자 스위치를 찾지 못했습니다. 이 화면을 찍어 주세요");
+        else if (!failed.isEmpty()) done.accept("❌ 안 꺼진 항목: " + String.join(", ", failed));
+        else if (clicked.isEmpty()) done.accept("✅ 재난문자가 이미 꺼져 있습니다");
+        else done.accept("✅ 재난문자 끔: " + String.join(", ", clicked));
+    }
+
+    static boolean hasAny(String s, String[] words) {
+        for (String w : words) if (s.contains(w)) return true;
+        return false;
+    }
+
+    static void collectChecks(AccessibilityNodeInfo n, List<AccessibilityNodeInfo> out) {
+        if (n == null) return;
+        if (n.isCheckable() && n.isVisibleToUser()) { out.add(n); return; }
+        for (int i = 0; i < n.getChildCount(); i++) collectChecks(n.getChild(i), out);
+    }
+
+    static AccessibilityNodeInfo findScroll(AccessibilityNodeInfo n) {
+        if (n == null) return null;
+        if (n.isScrollable()) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo r = findScroll(n.getChild(i));
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    static void collectText(AccessibilityNodeInfo n, List<String> out) {
+        if (n == null) return;
+        CharSequence t = n.getText() != null && n.getText().length() > 0 ? n.getText() : n.getContentDescription();
+        if (t != null && t.toString().trim().length() > 0) out.add(t.toString().trim());
+        for (int i = 0; i < n.getChildCount(); i++) collectText(n.getChild(i), out);
+    }
+
+    /** 스위치가 있는 줄의 제목. 다른 스위치까지 섞이는 범위로는 올라가지 않음 */
+    static String rowLabel(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo c = n;
+        for (int up = 0; c != null && up < 5; up++, c = c.getParent()) {
+            List<AccessibilityNodeInfo> sw = new ArrayList<>();
+            collectChecks(c, sw);
+            if (sw.size() > 1) break;
+            List<String> t = new ArrayList<>();
+            collectText(c, t);
+            for (String x : t) if (hasAny(x, ALERT_WORDS) || x.contains("위급")) return x.split("\\n")[0];
+        }
+        return "";
+    }
+
     // ── 빠른 설정 버튼 대신 누르기 (위치, NFC, 절전 모드) ──
     static GoogleFillService self;
     static java.util.function.Consumer<String> tileResult;
