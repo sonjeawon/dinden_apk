@@ -477,6 +477,7 @@ public class MainActivity extends Activity {
     // ── 플레이스토어 설치 (틱톡라이트, 틱톡) ─────────────
     static final String TT_LITE = "com.ss.android.ugc.tiktok.lite";
     static final String TT = "com.ss.android.ugc.trill";
+    static final String FILL = "com.arumcomm.fillstorage";
 
     LinearLayout storeBox() {
         LinearLayout box = new LinearLayout(this);
@@ -516,6 +517,18 @@ public class MainActivity extends Activity {
         row2.addView(openLite, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row2.addView(openTt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row2);
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        Button fill = new Button(this);
+        fill.setText("저장공간 채우기 설치");
+        fill.setOnClickListener(v -> storeInstall(FILL));
+        Button openFill = new Button(this);
+        openFill.setText("저장공간 채우기 스토어");
+        openFill.setOnClickListener(v -> openApp(FILL));
+        row3.addView(fill, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row3.addView(openFill, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(row3);
         return box;
     }
 
