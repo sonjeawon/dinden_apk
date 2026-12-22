@@ -506,11 +506,35 @@ public class MainActivity extends Activity {
         row.addView(both, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row);
 
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button openLite = new Button(this);
+        openLite.setText("틱톡라이트 스토어");
+        openLite.setOnClickListener(v -> openApp(TT_LITE));
+        Button openTt = new Button(this);
+        openTt.setText("틱톡 스토어");
+        openTt.setOnClickListener(v -> openApp(TT));
+        row2.addView(openLite, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row2.addView(openTt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(row2);
+
         Button fill = new Button(this);
         fill.setText("저장공간 채우기");
         fill.setOnClickListener(v -> storeInstall(FILL));
         box.addView(fill);
         return box;
+    }
+
+    /** 플레이스토어의 그 앱 화면만 열기 ([설치]는 안 누름) */
+    void openApp(String pkg) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg));
+        i.setPackage("com.android.vending");
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + pkg)));
+        }
     }
 
     void storeInstall(String... pkgs) {
