@@ -75,12 +75,14 @@ public class GoogleFillService extends AccessibilityService {
     static volatile String storeCurrent;
     static volatile boolean storeStartPending;
     long storeOpenedAt, storeClickedAt;
-    boolean storeTicking;
+    int storeClicks;
 
     /** 이 패키지들의 플레이스토어 화면을 차례로 열고 [설치]를 누름 */
     static void storeInstall(String... pkgs) {
         synchronized (storeQueue) {
-            for (String p : pkgs) if (!storeQueue.contains(p) && !p.equals(storeCurrent)) storeQueue.add(p);
+            storeQueue.clear();
+            storeCurrent = null;
+            for (String p : pkgs) storeQueue.add(p);
         }
         storeStartPending = true;
     }
@@ -102,6 +104,7 @@ public class GoogleFillService extends AccessibilityService {
         storeCurrent = pkg;
         storeOpenedAt = System.currentTimeMillis();
         storeClickedAt = 0;
+        storeClicks = 0;
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg));
         i.setPackage("com.android.vending");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -115,14 +118,44 @@ public class GoogleFillService extends AccessibilityService {
         if (n != null) h.postDelayed(() -> openStore(n), 1500);
     }
 
+    static boolean same(CharSequence t, String label) {
+        return t != null && t.toString().trim().equalsIgnoreCase(label);
+    }
+
+    /** 글자나 설명이 정확히 같은 버튼 중 화면에서 가장 위에 있는 것 */
     static AccessibilityNodeInfo findExact(AccessibilityNodeInfo root, String... labels) {
-        for (String label : labels) {
-            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(label)) {
-                CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
-                if (t != null && t.toString().trim().equalsIgnoreCase(label) && n.isVisibleToUser()) return n;
+        AccessibilityNodeInfo best = null;
+        int bestTop = Integer.MAX_VALUE;
+        ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            AccessibilityNodeInfo n = q.poll();
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+            if (!n.isVisibleToUser()) continue;
+            for (String label : labels) {
+                if (!same(n.getText(), label) && !same(n.getContentDescription(), label)) continue;
+                Rect r = new Rect();
+                n.getBoundsInScreen(r);
+                if (r.width() > 0 && r.height() > 0 && r.top < bestTop) { best = n; bestTop = r.top; }
             }
         }
+        return best;
+    }
+
+    AccessibilityNodeInfo storeRoot() {
+        for (AccessibilityWindowInfo w : getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r != null && r.getPackageName() != null && "com.android.vending".contentEquals(r.getPackageName())) return r;
+        }
         return null;
+    }
+
+    boolean isInstalled(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; }
+        catch (Exception e) { return false; }
     }
 
     /** 1초마다: 열 차례면 열고, 플레이스토어 화면이면 [설치]를 누르고, 설치가 시작되면 다음 앱으로 */
@@ -134,32 +167,35 @@ public class GoogleFillService extends AccessibilityService {
         if (cur == null) return;
         long now = System.currentTimeMillis();
         if (now - storeOpenedAt > 90_000) { storeNext(); return; }   // 90초 안에 안 되면 다음
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null || !"com.android.vending".contentEquals(root.getPackageName())) return;
+        if (now - storeOpenedAt < 1500) return;                      // 이전 화면을 잘못 읽지 않게
+        if (isInstalled(cur)) { storeNext(); return; }               // 이미 깔려 있음
+        AccessibilityNodeInfo root = storeRoot();
+        if (root == null) return;
 
-        // 이 나라 플레이스토어에서 못 받는 앱 → 바로 다음 앱
-        if (!root.findAccessibilityNodeInfosByText("사용할 수 없는").isEmpty()
-                || !root.findAccessibilityNodeInfosByText("isn't available").isEmpty()) {
-            if (now - storeOpenedAt > 2000) storeNext();
-            return;
-        }
-        // 설치가 시작됐거나 이미 깔려 있음 → 다음 앱
-        if (findExact(root, "취소", "Cancel", "열기", "Open", "제거", "Uninstall", "업데이트", "Update", "재생", "Play") != null
-                && (storeClickedAt > 0 || now - storeOpenedAt > 3000)) {
+        // 이 나라 플레이스토어에서 못 받는 앱 → 다음 앱
+        if (!root.findAccessibilityNodeInfosByText("국가에서 사용할 수 없는").isEmpty()
+                || !root.findAccessibilityNodeInfosByText("isn't available in your country").isEmpty()) {
             storeNext();
             return;
         }
-        if (now - storeClickedAt < 3000) return;
+        // 누른 뒤 [취소]가 보이면 받는 중 → 다음 앱
+        if (storeClicks > 0 && findExact(root, "취소", "Cancel") != null) { storeNext(); return; }
+        if (now - storeClickedAt < 4000) return;
         AccessibilityNodeInfo btn = findExact(root, "설치", "Install");
-        if (btn == null) return;
+        if (btn == null) {
+            if (storeClicks > 0) storeNext();                        // 눌러서 버튼이 바뀜
+            return;
+        }
+        // 버튼 누르기와 그 자리 터치를 번갈아 시도
         AccessibilityNodeInfo c = btn;
         while (c != null && !c.isClickable()) c = c.getParent();
-        boolean ok = c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        boolean ok = storeClicks % 2 == 0 && c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (!ok) {
             Rect r = new Rect();
             btn.getBoundsInScreen(r);
-            if (r.width() > 0) tap(r.centerX(), r.centerY());
+            tap(r.centerX(), r.centerY());
         }
+        storeClicks++;
         storeClickedAt = now;
     }
 
