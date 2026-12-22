@@ -226,13 +226,15 @@ public class MainActivity extends Activity {
         top.addView(allBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(top);
 
-        ScrollView sv = new ScrollView(this);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(list);
-        root.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(list);
 
-        setContentView(root);
+        // 화면 전체(로그인·설정 칸부터 앱 목록까지)를 한 번에 스크롤
+        root.setFocusableInTouchMode(true);   // 열자마자 입력칸으로 끌려가지 않게
+        ScrollView sv = new ScrollView(this);
+        sv.addView(root);
+        setContentView(sv);
 
         IntentFilter f = new IntentFilter(ACTION);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(resultReceiver, f, Context.RECEIVER_NOT_EXPORTED);
